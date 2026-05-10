@@ -1,0 +1,26 @@
+{
+  "name": "ioit-tools",
+  "owner": {
+    "name": "Eduardo Rocha",
+    "email": "eduardo@ioit.solutions",
+    "url": "https://ioit.solutions"
+  },
+  "metadata": {
+    "description": "Plugins do Claude Code mantidos pela ioit.solutions",
+    "version": "0.2.0"
+  },
+  "plugins": [
+    {
+      "name": "token-tracker",
+      "source": "./plugins/token-tracker",
+      "description": "Acumula tokens e custos por projeto, com hist\u00f3rico di\u00e1rio e gr\u00e1ficos (ASCII e HTML)",
+      "version": "0.2.0",
+      "author": {
+        "name": "Eduardo Rocha"
+      },
+      "category": "observability",
+      "tags": ["cost", "tokens", "tracking", "analytics"],
+      "homepage": "https://github.com/eduardovrocha/token-tracker"
+    }
+  ]
+}

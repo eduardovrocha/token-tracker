@@ -1,0 +1,58 @@
+name: Validate plugin
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate marketplace.json
+        run: python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
+
+      - name: Validate plugin.json
+        run: python3 -m json.tool plugins/token-tracker/.claude-plugin/plugin.json > /dev/null
+
+      - name: Validate hooks.json
+        run: python3 -m json.tool plugins/token-tracker/hooks/hooks.json > /dev/null
+
+      - name: Smoke test pricing module
+        run: |
+          cd plugins/token-tracker/scripts
+          python3 -c "
+          from pricing import calcular_custo, normalizar_modelo, PRICING
+          assert normalizar_modelo('claude-sonnet-4-6-20250101') == 'claude-sonnet-4-6'
+          c = calcular_custo({'input_tokens': 1_000_000, 'output_tokens': 0,
+                              'cache_creation_input_tokens': 0,
+                              'cache_read_input_tokens': 0}, 'claude-sonnet-4-6')
+          assert c['input_usd'] == 3.00, f'esperado 3.00, recebido {c}'
+          print('pricing OK')
+          "
+
+      - name: End-to-end test do hook
+        run: |
+          mkdir -p /tmp/proj
+          cat > /tmp/transcript.jsonl <<EOF
+          {"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-6","usage":{"input_tokens":1000,"output_tokens":500,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000}}}
+          EOF
+          export CLAUDE_PLUGIN_ROOT=$PWD/plugins/token-tracker
+          echo '{"session_id":"ci","transcript_path":"/tmp/transcript.jsonl","cwd":"/tmp/proj","reason":"test"}' \
+            | python3 $CLAUDE_PLUGIN_ROOT/hooks/session-end.py
+          test -f /tmp/proj/.claude/token-usage.json || (echo "ERRO: arquivo não criado" && exit 1)
+          python3 -c "
+          import json
+          d = json.load(open('/tmp/proj/.claude/token-usage.json'))
+          assert d['totals']['input_tokens'] == 1000
+          assert d['totals']['output_tokens'] == 500
+          assert d['totals']['total_usd'] > 0
+          print('hook OK:', d['totals'])
+          "
