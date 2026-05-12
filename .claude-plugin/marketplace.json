@@ -7,14 +7,14 @@
   },
   "metadata": {
     "description": "Plugins do Claude Code mantidos pela ioit.solutions",
-    "version": "0.2.0"
+    "version": "0.3.2"
   },
   "plugins": [
     {
       "name": "token-tracker",
       "source": "./plugins/token-tracker",
       "description": "Acumula tokens e custos por projeto, com hist\u00f3rico di\u00e1rio e gr\u00e1ficos (ASCII e HTML)",
-      "version": "0.2.0",
+      "version": "0.3.2",
       "author": {
         "name": "Eduardo Rocha"
       },
