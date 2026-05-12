@@ -108,23 +108,42 @@ def carregar_live(cwd):
         return None
 
 
+def carregar_json(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
 def main():
     cwd = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
     dias = 30
-    arq = Path(cwd) / ".claude" / "token-usage-daily.json"
     live = carregar_live(cwd)
-    if not arq.exists() and not live:
-        print(f"Sem dados em {arq}")
+
+    # token-usage.json é a fonte autoritativa para os totais dos cards.
+    # token-usage-daily.json é usado apenas para as barras do gráfico.
+    dados_total = carregar_json(Path(cwd) / ".claude" / "token-usage.json")
+    dados_daily = carregar_json(Path(cwd) / ".claude" / "token-usage-daily.json")
+
+    if not dados_total and not dados_daily and not live:
+        print(f"Sem dados em {cwd}/.claude/")
         sys.exit(1)
 
-    dados = {}
-    if arq.exists():
-        with open(arq, "r", encoding="utf-8") as f:
-            dados = json.load(f)
+    # --- Totais dos cards (de token-usage.json) ---
+    totals = dados_total.get("totals", {})
+    total_usd = totals.get("total_usd", 0.0)
+    total_billable = totals.get("billable_tokens", 0)
+    total_sessions = dados_total.get("sessions_count", 0)
+    if live:
+        total_usd += live.get("total_usd", 0.0)
+        total_billable += live.get("billable_tokens", 0)
+        total_sessions += 1
 
-    days = dict(dados.get("days", {}))
-
-    # Merge live session into today's data point
+    # --- Barras do gráfico (de token-usage-daily.json + live) ---
+    days = dict(dados_daily.get("days", {}))
     if live:
         hoje_iso = date.today().isoformat()
         base = dict(days.get(hoje_iso, {}))
@@ -144,14 +163,6 @@ def main():
         costs.append(round(info.get("total_usd", 0.0), 6))
         inputs.append(info.get("input_tokens", 0))
         outputs.append(info.get("output_tokens", 0))
-
-    total_usd = sum(d.get("total_usd", 0.0) for d in days.values())
-    total_billable = sum(
-        d.get("input_tokens", 0) + d.get("output_tokens", 0) for d in days.values()
-    )
-    total_sessions = sum(d.get("sessions_count", 0) for d in dados.get("days", {}).values())
-    if live:
-        total_sessions += 1
 
     html = HTML_TEMPLATE.format(
         project_name=Path(cwd).name,

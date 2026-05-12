@@ -99,14 +99,31 @@ def render(pontos, metric, largura=40):
     return "\n".join(linhas)
 
 
-def resumo(dados, live=None):
-    days = dados.get("days", {})
-    total_usd = sum(d.get("total_usd", 0.0) for d in days.values())
-    total_tokens = sum(
-        d.get("input_tokens", 0) + d.get("output_tokens", 0)
-        for d in days.values()
-    )
-    total_sessions = sum(d.get("sessions_count", 0) for d in days.values())
+def carregar_total(cwd):
+    arq = Path(cwd) / ".claude" / "token-usage.json"
+    if not arq.exists():
+        return None
+    try:
+        with open(arq, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
+def resumo(dados_total, dados_diario, live=None):
+    """Usa token-usage.json como fonte autoritativa para os totais."""
+    if dados_total:
+        t = dados_total.get("totals", {})
+        total_usd = t.get("total_usd", 0.0)
+        total_tokens = t.get("billable_tokens", 0)
+        total_sessions = dados_total.get("sessions_count", 0)
+    else:
+        days = dados_diario.get("days", {})
+        total_usd = sum(d.get("total_usd", 0.0) for d in days.values())
+        total_tokens = sum(
+            d.get("input_tokens", 0) + d.get("output_tokens", 0) for d in days.values()
+        )
+        total_sessions = sum(d.get("sessions_count", 0) for d in days.values())
     if live:
         total_usd += live.get("total_usd", 0.0)
         total_tokens += live.get("billable_tokens", 0)
@@ -122,8 +139,9 @@ def resumo(dados, live=None):
 def main():
     cwd, metric, dias = parse_args(sys.argv)
     dados = carregar_diario(cwd)
+    dados_total = carregar_total(cwd)
     live = carregar_live(cwd)
-    if dados is None and live is None:
+    if dados is None and live is None and dados_total is None:
         print(f"Sem histórico em {cwd}/.claude/token-usage-daily.json")
         print("Encerre uma sessão do Claude Code primeiro para popular os dados.")
         return
@@ -134,7 +152,7 @@ def main():
     if live:
         sid = live.get("session_id", "")[:8]
         print(f"\n* sessão em andamento incluída ({sid}…)")
-    print(resumo(dados, live))
+    print(resumo(dados_total, dados, live))
 
 
 if __name__ == "__main__":

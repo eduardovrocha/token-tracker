@@ -180,6 +180,27 @@ def main():
         d[k] += totais_sessao[k]
     d["total_usd"] = round(d["total_usd"] + custos_sessao["total_usd"], 6)
     d["sessions_count"] += 1
+
+    # Reparo automático: dias completamente ausentes no diário são reconstruídos
+    # a partir do histórico de sessões. Dias que já têm dados não são tocados
+    # para evitar dupla contagem.
+    dias_presentes = set(diario["days"].keys())
+    for sessao in dados.get("sessions", []):
+        sid = sessao.get("session_id", "")
+        if not sid or sid == session_id:
+            continue
+        dia = (sessao.get("ended_at") or "")[:10]
+        if not dia or dia in dias_presentes:
+            continue
+        bucket = diario["days"].setdefault(
+            dia, {k: 0 for k in CHAVES_TOKEN} | {"total_usd": 0.0, "sessions_count": 0}
+        )
+        for k in CHAVES_TOKEN:
+            bucket[k] += sessao.get(k, 0)
+        bucket["total_usd"] = round(bucket["total_usd"] + sessao.get("total_usd", 0.0), 6)
+        bucket["sessions_count"] += 1
+        dias_presentes.add(dia)  # impede que outras sessões do mesmo dia sejam adicionadas em loop
+
     salvar(arq_diario, diario)
 
     # Remove o snapshot live — a sessão terminou e os dados já foram integrados.
