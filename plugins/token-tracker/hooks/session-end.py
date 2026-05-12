@@ -182,6 +182,11 @@ def main():
     d["sessions_count"] += 1
     salvar(arq_diario, diario)
 
+    # Remove o snapshot live — a sessão terminou e os dados já foram integrados.
+    live_file = pasta / "token-usage-live.json"
+    if live_file.exists():
+        live_file.unlink()
+
     sys.exit(0)
 
 

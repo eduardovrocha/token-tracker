@@ -97,17 +97,42 @@ new Chart(document.getElementById('tokensChart'), {{
 """
 
 
+def carregar_live(cwd):
+    arq = Path(cwd) / ".claude" / "token-usage-live.json"
+    if not arq.exists():
+        return None
+    try:
+        with open(arq, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
 def main():
     cwd = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
     dias = 30
     arq = Path(cwd) / ".claude" / "token-usage-daily.json"
-    if not arq.exists():
+    live = carregar_live(cwd)
+    if not arq.exists() and not live:
         print(f"Sem dados em {arq}")
         sys.exit(1)
-    with open(arq, "r", encoding="utf-8") as f:
-        dados = json.load(f)
 
-    days = dados.get("days", {})
+    dados = {}
+    if arq.exists():
+        with open(arq, "r", encoding="utf-8") as f:
+            dados = json.load(f)
+
+    days = dict(dados.get("days", {}))
+
+    # Merge live session into today's data point
+    if live:
+        hoje_iso = date.today().isoformat()
+        base = dict(days.get(hoje_iso, {}))
+        base["total_usd"] = base.get("total_usd", 0.0) + live.get("total_usd", 0.0)
+        base["input_tokens"] = base.get("input_tokens", 0) + live.get("input_tokens", 0)
+        base["output_tokens"] = base.get("output_tokens", 0) + live.get("output_tokens", 0)
+        days[hoje_iso] = base
+
     hoje = date.today()
     inicio = hoje - timedelta(days=dias - 1)
 
@@ -124,7 +149,9 @@ def main():
     total_billable = sum(
         d.get("input_tokens", 0) + d.get("output_tokens", 0) for d in days.values()
     )
-    total_sessions = sum(d.get("sessions_count", 0) for d in days.values())
+    total_sessions = sum(d.get("sessions_count", 0) for d in dados.get("days", {}).values())
+    if live:
+        total_sessions += 1
 
     html = HTML_TEMPLATE.format(
         project_name=Path(cwd).name,

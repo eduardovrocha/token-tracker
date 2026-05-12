@@ -39,9 +39,29 @@ def carregar_diario(cwd):
         return json.load(f)
 
 
-def serie(dados, dias, metric):
+def carregar_live(cwd):
+    arq = Path(cwd) / ".claude" / "token-usage-live.json"
+    if not arq.exists():
+        return None
+    try:
+        with open(arq, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
+def serie(dados, dias, metric, live=None):
     """Devolve [(date_iso, valor), ...] preenchendo dias sem uso com 0."""
-    days_dict = dados.get("days", {})
+    days_dict = dict(dados.get("days", {}))
+
+    if live:
+        hoje_iso = date.today().isoformat()
+        base = dict(days_dict.get(hoje_iso, {}))
+        base["total_usd"] = base.get("total_usd", 0.0) + live.get("total_usd", 0.0)
+        base["input_tokens"] = base.get("input_tokens", 0) + live.get("input_tokens", 0)
+        base["output_tokens"] = base.get("output_tokens", 0) + live.get("output_tokens", 0)
+        days_dict[hoje_iso] = base
+
     hoje = date.today()
     inicio = hoje - timedelta(days=dias - 1)
     pontos = []
@@ -79,16 +99,20 @@ def render(pontos, metric, largura=40):
     return "\n".join(linhas)
 
 
-def resumo(dados):
+def resumo(dados, live=None):
     days = dados.get("days", {})
-    if not days:
-        return ""
     total_usd = sum(d.get("total_usd", 0.0) for d in days.values())
     total_tokens = sum(
         d.get("input_tokens", 0) + d.get("output_tokens", 0)
         for d in days.values()
     )
     total_sessions = sum(d.get("sessions_count", 0) for d in days.values())
+    if live:
+        total_usd += live.get("total_usd", 0.0)
+        total_tokens += live.get("billable_tokens", 0)
+        total_sessions += 1
+    if not total_sessions:
+        return ""
     return (
         f"\nResumo geral: {total_sessions} sessões | "
         f"{total_tokens:,} tokens (in+out) | $ {total_usd:.4f}"
@@ -98,13 +122,19 @@ def resumo(dados):
 def main():
     cwd, metric, dias = parse_args(sys.argv)
     dados = carregar_diario(cwd)
-    if dados is None:
+    live = carregar_live(cwd)
+    if dados is None and live is None:
         print(f"Sem histórico em {cwd}/.claude/token-usage-daily.json")
         print("Encerre uma sessão do Claude Code primeiro para popular os dados.")
         return
-    pontos = serie(dados, dias, metric)
+    if dados is None:
+        dados = {"days": {}}
+    pontos = serie(dados, dias, metric, live)
     print(render(pontos, metric))
-    print(resumo(dados))
+    if live:
+        sid = live.get("session_id", "")[:8]
+        print(f"\n* sessão em andamento incluída ({sid}…)")
+    print(resumo(dados, live))
 
 
 if __name__ == "__main__":
