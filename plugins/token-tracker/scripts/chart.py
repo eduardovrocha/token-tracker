@@ -116,21 +116,25 @@ def carregar_total(cwd):
         return None
 
 
-def recuperar_dias_ausentes(dados_total: dict, days_dict: dict) -> dict:
-    """Preenche dias completamente ausentes no daily usando o histórico de sessões."""
-    dias_originais = set(days_dict.keys())
+def agregar_sessoes(dados_total: dict, days_daily: dict) -> dict:
+    """Agrega todas as sessões de token-usage.json por dia.
+    Dias sem sessões no histórico recebem fallback do daily file."""
+    days = {}
     for sessao in (dados_total or {}).get("sessions", []):
         dia = (sessao.get("ended_at") or "")[:10]
-        if not dia or dia in dias_originais:
+        if not dia:
             continue
-        bucket = days_dict.setdefault(
+        bucket = days.setdefault(
             dia, {k: 0 for k in CHAVES_TOKEN} | {"total_usd": 0.0, "sessions_count": 0}
         )
         for k in CHAVES_TOKEN:
             bucket[k] += sessao.get(k, 0)
         bucket["total_usd"] = round(bucket["total_usd"] + sessao.get("total_usd", 0.0), 6)
         bucket["sessions_count"] += 1
-    return days_dict
+    for dia, info in days_daily.items():
+        if dia not in days:
+            days[dia] = info
+    return days
 
 
 def resumo(dados_total, dados_diario, live=None):
@@ -170,8 +174,7 @@ def main():
         return
     if dados is None:
         dados = {"days": {}}
-    # Recupera dias ausentes no diário a partir do histórico de sessões
-    dados["days"] = recuperar_dias_ausentes(dados_total, dados.get("days", {}))
+    dados["days"] = agregar_sessoes(dados_total, dados.get("days", {}))
     pontos = serie(dados, dias, metric, live)
     print(render(pontos, metric))
     if live:

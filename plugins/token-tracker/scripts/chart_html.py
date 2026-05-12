@@ -124,12 +124,12 @@ def carregar_json(path: Path) -> dict:
         return {}
 
 
-def recuperar_dias_ausentes(dados_total: dict, days: dict) -> dict:
-    """Preenche dias completamente ausentes no daily usando o histórico de sessões."""
-    dias_originais = set(days.keys())
+def agregar_sessoes(dados_total: dict) -> dict:
+    """Agrega todas as sessões de token-usage.json por dia."""
+    days = {}
     for sessao in dados_total.get("sessions", []):
         dia = (sessao.get("ended_at") or "")[:10]
-        if not dia or dia in dias_originais:
+        if not dia:
             continue
         bucket = days.setdefault(
             dia, {k: 0 for k in CHAVES_TOKEN} | {"total_usd": 0.0, "sessions_count": 0}
@@ -165,9 +165,12 @@ def main():
         total_billable += live.get("billable_tokens", 0)
         total_sessions += 1
 
-    # --- Barras do gráfico (de token-usage-daily.json + recuperação + live) ---
-    days = dict(dados_daily.get("days", {}))
-    days = recuperar_dias_ausentes(dados_total, days)
+    # --- Barras do gráfico: sessões de token-usage.json são autoritativas.
+    # Dias que não aparecem nas sessões recebem fallback do daily file.
+    days = agregar_sessoes(dados_total)
+    for dia, info in dados_daily.get("days", {}).items():
+        if dia not in days:
+            days[dia] = info
     if live:
         hoje_iso = date.today().isoformat()
         base = dict(days.get(hoje_iso, {}))
