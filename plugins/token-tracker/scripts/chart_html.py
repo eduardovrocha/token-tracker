@@ -108,6 +108,12 @@ def carregar_live(cwd):
         return None
 
 
+CHAVES_TOKEN = (
+    "input_tokens", "output_tokens",
+    "cache_creation_input_tokens", "cache_read_input_tokens",
+)
+
+
 def carregar_json(path: Path) -> dict:
     if not path.exists():
         return {}
@@ -116,6 +122,23 @@ def carregar_json(path: Path) -> dict:
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return {}
+
+
+def recuperar_dias_ausentes(dados_total: dict, days: dict) -> dict:
+    """Preenche dias completamente ausentes no daily usando o histórico de sessões."""
+    dias_originais = set(days.keys())
+    for sessao in dados_total.get("sessions", []):
+        dia = (sessao.get("ended_at") or "")[:10]
+        if not dia or dia in dias_originais:
+            continue
+        bucket = days.setdefault(
+            dia, {k: 0 for k in CHAVES_TOKEN} | {"total_usd": 0.0, "sessions_count": 0}
+        )
+        for k in CHAVES_TOKEN:
+            bucket[k] += sessao.get(k, 0)
+        bucket["total_usd"] = round(bucket["total_usd"] + sessao.get("total_usd", 0.0), 6)
+        bucket["sessions_count"] += 1
+    return days
 
 
 def main():
@@ -142,8 +165,9 @@ def main():
         total_billable += live.get("billable_tokens", 0)
         total_sessions += 1
 
-    # --- Barras do gráfico (de token-usage-daily.json + live) ---
+    # --- Barras do gráfico (de token-usage-daily.json + recuperação + live) ---
     days = dict(dados_daily.get("days", {}))
+    days = recuperar_dias_ausentes(dados_total, days)
     if live:
         hoje_iso = date.today().isoformat()
         base = dict(days.get(hoje_iso, {}))

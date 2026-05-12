@@ -99,6 +99,12 @@ def render(pontos, metric, largura=40):
     return "\n".join(linhas)
 
 
+CHAVES_TOKEN = (
+    "input_tokens", "output_tokens",
+    "cache_creation_input_tokens", "cache_read_input_tokens",
+)
+
+
 def carregar_total(cwd):
     arq = Path(cwd) / ".claude" / "token-usage.json"
     if not arq.exists():
@@ -108,6 +114,23 @@ def carregar_total(cwd):
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return None
+
+
+def recuperar_dias_ausentes(dados_total: dict, days_dict: dict) -> dict:
+    """Preenche dias completamente ausentes no daily usando o histórico de sessões."""
+    dias_originais = set(days_dict.keys())
+    for sessao in (dados_total or {}).get("sessions", []):
+        dia = (sessao.get("ended_at") or "")[:10]
+        if not dia or dia in dias_originais:
+            continue
+        bucket = days_dict.setdefault(
+            dia, {k: 0 for k in CHAVES_TOKEN} | {"total_usd": 0.0, "sessions_count": 0}
+        )
+        for k in CHAVES_TOKEN:
+            bucket[k] += sessao.get(k, 0)
+        bucket["total_usd"] = round(bucket["total_usd"] + sessao.get("total_usd", 0.0), 6)
+        bucket["sessions_count"] += 1
+    return days_dict
 
 
 def resumo(dados_total, dados_diario, live=None):
@@ -147,6 +170,8 @@ def main():
         return
     if dados is None:
         dados = {"days": {}}
+    # Recupera dias ausentes no diário a partir do histórico de sessões
+    dados["days"] = recuperar_dias_ausentes(dados_total, dados.get("days", {}))
     pontos = serie(dados, dias, metric, live)
     print(render(pontos, metric))
     if live:
